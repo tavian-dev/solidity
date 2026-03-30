@@ -1227,8 +1227,12 @@ Json CompilerStack::interfaceSymbols(std::string const& _contractName) const
 Json CompilerStack::ethdebug() const
 {
 	solAssert(m_stackState >= AnalysisSuccessful, "Analysis was not successful.");
-	solAssert(!m_contracts.empty());
 	return evmasm::ethdebug::resources(sourceNames(), VersionString);
+}
+
+Json CompilerStack::ethdebugCompilation() const
+{
+	return evmasm::ethdebug::compilation(VersionString);
 }
 
 Json CompilerStack::ethdebug(std::string const& _contractName) const

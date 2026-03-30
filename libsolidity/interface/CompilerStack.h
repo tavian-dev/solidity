@@ -410,6 +410,9 @@ public:
 	/// Prerequisite: Successful call to parse or compile.
 	Json ethdebug() const override;
 
+	/// @returns a JSON representing the ethdebug compilation data (compiler name and version).
+	Json ethdebugCompilation() const override;
+
 	/// @returns the Contract Metadata matching the pipeline selected using the viaIR setting.
 	std::string const& metadata(std::string const& _contractName) const { return metadata(contract(_contractName)); }
 

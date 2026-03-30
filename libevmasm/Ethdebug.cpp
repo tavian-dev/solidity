@@ -167,3 +167,12 @@ Json ethdebug::resources(std::vector<std::string> const& _sources, std::string c
 	result["compilation"]["sources"] = sources;
 	return result;
 }
+
+Json ethdebug::compilation(std::string const& _version)
+{
+	Json result = Json::object();
+	result["compiler"] = Json::object();
+	result["compiler"]["name"] = "solc";
+	result["compiler"]["version"] = _version;
+	return result;
+}
