@@ -160,6 +160,11 @@ public:
 			return bytecode;
 		}
 
+		bool needsFullCompilation() const
+		{
+			return irCodegen || irOptimization || bytecode;
+		}
+
 		PipelineConfig operator|(PipelineConfig const& _other) const
 		{
 			return {
