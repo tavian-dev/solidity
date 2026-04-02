@@ -141,7 +141,14 @@ class StackShuffler
 	using Slot = StackSlot;
 
 public:
-	static void shuffle(
+	struct ShuffleResult
+	{
+		enum class Status { Continue, Admissible, StackTooDeep, MaxIterationsReached };
+		Status status = Status::Admissible;
+		Slot culprit = Slot::makeJunk();
+	};
+
+	static ShuffleResult shuffle(
 		Stack<Callback>& _stack,
 		StackData const& _args,
 		LivenessAnalysis::LivenessData const& _liveOut,
@@ -161,61 +168,69 @@ public:
 
 		static std::size_t constexpr maxIterations = 1000;
 		std::size_t i = 0;
-		while (i < maxIterations)
+		while (true)
 		{
 			detail::State const state(_stack.data(), target, ReachableStackDepth);
-			if (!shuffleStep(_stack, state))
+			auto result = shuffleStep(_stack, state);
+			if (result.status == ShuffleResult::Status::Admissible)
 			{
 				yulAssert(state.admissible());
-				break;
+				return result;
 			}
+			if (result.status == ShuffleResult::Status::StackTooDeep)
+				return result;
+			yulAssert(result.status = ShuffleResult::Status::Continue);
 			++i;
+			if (i == maxIterations)
+			{
+				result.status = ShuffleResult::Status::MaxIterationsReached;
+				return result;
+			}
 		}
-
-		yulAssert(i < maxIterations, fmt::format("Maximum iterations reached on {}", stackToString(_stack.data())));
+		yulAssert(false);
 	}
 
-	static void shuffle(
+	static ShuffleResult shuffle(
 		Stack<Callback>& _stack,
 		StackData const& _target
 	)
 	{
-		shuffle(_stack, _target, {}, _target.size());
+		return shuffle(_stack, _target, {}, _target.size());
 	}
 
 private:
 	/// Make a local step in stack space that should bring us closer to the target. Returns true if more shuffling
 	/// is required, returns false if finished.
-	static bool shuffleStep(Stack<Callback>& _stack, detail::State const& _state)
+	static ShuffleResult shuffleStep(Stack<Callback>& _stack, detail::State const& _state)
 	{
 		// if the stack is too large, we try to shrink it
 		if (_stack.size() > _state.target().size)
 		{
 			if (shrinkStack(_stack, _state))
-				return true;
+				return {ShuffleResult::Status::Continue};
 			// couldn't shrink to required size, need to spill to memory or increase target size
-			yulAssert(false, "stack too deep");
+			return {ShuffleResult::Status::StackTooDeep, _stack.top()};
 		}
 		yulAssert(_stack.size() <= _state.target().size, "I1 violated: Stack size too large");
 
 		if (_state.willRequireShrinking())
 			if (shrinkStack(_stack, _state))
-				return true;
+				return {ShuffleResult::Status::Continue};
 
 		// after this, all current slots are either in acceptable positions or at least dup-reachable
 		if (auto unreachableOffset = allNecessarySlotsReachableOrFinal(_stack, _state))
 		{
 			// !allNecessarySlotsReachableOrFinal(ops) ≡ ¬(∀s: reachable(s) ∨ final(s)) ≡ ∃s: ¬reachable(s) ∧ ¬final(s)
 			if (shrinkStack(_stack, _state))
-				return true;
+				return {ShuffleResult::Status::Continue};
 
-			yulAssert(false, fmt::format("stack too deep, couldn't reach offset {}", unreachableOffset->value));
+			return {ShuffleResult::Status::StackTooDeep, _stack[*unreachableOffset]};
 		}
 
 		// this will either grow the tail as needed, swap down something from args that needs to be in the tail,
 		// or return false when there's nothing to be done
 		if (fixTailSlot(_stack, _state))
-			return true;
+			return {ShuffleResult::Status::Continue};
 
 		// fixing tail slot fills up the tail so that now the stack must reach into the args region but also not
 		// exceed it as per our first invariant
@@ -224,21 +239,21 @@ private:
 		// if the stack reaches into the args region try fixing a slot in there until there's nothing left to be fixed
 		// within the target size constraints
 		if (fixArgsSlot(_stack, _state))
-			return true;
+			return {ShuffleResult::Status::Continue};
 
 		// if there are no args, we should be done now
 		if (_state.target().args.empty())
-			return false;
+			return {ShuffleResult::Status::Admissible};
 		yulAssert(_stack.size() == _state.target().size);
 
 		// check whether we are done
 		if (_state.admissible())
-			return false;
+			return {ShuffleResult::Status::Admissible};
 
 		// We couldn't improve the args tail or args situation, and we are not admissible yet, so try to reduce the
 		// stack size and pop something that we don't need so we make space to dup/push stuff within target size
 		if (shrinkStack(_stack, _state))
-			return true;
+			return {ShuffleResult::Status::Continue};
 
 		yulAssert(false, "reached final and forbidden state");
 	}
